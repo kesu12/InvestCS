@@ -9,16 +9,53 @@ services:
       - POSTGRES_PASSWORD=root
     ports:
       - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  redis:
+    image: 'redis:latest'
+    restart: on-failure
+    container_name: InvestCS_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
   api:
     build: .
     container_name: InvestCS_api
     ports:
       - "8080:8080"
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/postgres
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/postgres
       SPRING_DATASOURCE_USERNAME: postgres
       SPRING_DATASOURCE_PASSWORD: root
-      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      SPRING_JPA_HIBERNATE_DDL_AUTO: validate
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     depends_on:
-      - db
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     restart: unless-stopped
+    command: >
+      sh -c "
+      echo 'Waiting for PostgreSQL...' &&
+      while ! nc -z postgres 5432; do
+        sleep 1
+      done &&
+      echo 'PostgreSQL started' &&
+      java -jar /app.jar
+      "
+
+volumes:
+  postgres_data:
